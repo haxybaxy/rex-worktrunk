@@ -107,8 +107,13 @@ list_items() {
     '
 }
 
+# The repo's worktrees, as list_items prints them. --minimal leaves out the
+# status worktrunk would work out for each one, which nothing here reads. A wt
+# that doesn't know the flag (0.83 and earlier) refuses it at once, and is then
+# asked for the full list.
 wt_items() {
-    command wt list --format=json 2>/dev/null | list_items
+    { command wt list --format=json --minimal 2>/dev/null \
+        || command wt list --format=json 2>/dev/null; } | list_items
 }
 
 # Switch / create picker
@@ -128,7 +133,7 @@ pick() {
     local refs=(refs/heads)
     $remotes && refs+=(refs/remotes)
 
-    # Refs first (instant), then `wt list` (stats every checkout); dedupe.
+    # Refs first (instant), then `wt list`, which is slower; dedupe.
     # Drop origin/HEAD, whose short form is just "origin".
     candidates() {
         {
