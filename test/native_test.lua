@@ -28,6 +28,13 @@ local function wt_list_rows()
   }
 end
 
+-- Whether argv is the plugin's worktree list: a /bin/sh script that asks wt
+-- for the minimal list, and for the full one if wt refuses.
+local function is_list(argv)
+  return argv[1] == "/bin/sh" and argv[2] == "-c" and #argv == 3
+    and argv[3]:find("wt list --format=json", 1, true) ~= nil
+end
+
 local function answer_command(argv)
   local line = table.concat(argv, " ")
   if line == "git rev-parse --show-toplevel" then
@@ -42,7 +49,7 @@ local function answer_command(argv)
       if wanted then lines[#lines + 1] = ref .. " " .. ref:gsub("^refs/heads/", ""):gsub("^refs/remotes/", "") end
     end
     return ok(table.concat(lines, "\n") .. "\n")
-  elseif line == "wt list --format=json" then
+  elseif is_list(argv) then
     if repo.wt_list_fails then return fail("wt: boom\nmore") end
     return ok(fake:json(repo.rows))
   elseif argv[1] == "wt" and argv[2] == "switch" then
@@ -101,6 +108,41 @@ local function ran(argv_line)
     if table.concat(cmd.argv, " ") == argv_line then return cmd end
   end
   return nil
+end
+
+-- The worktree lists the plugin asked for.
+local function lists()
+  local found = {}
+  for _, cmd in ipairs(fake:commands()) do
+    if is_list(cmd.argv) then found[#found + 1] = cmd end
+  end
+  return found
+end
+
+local function shell_quote(s)
+  return "'" .. s:gsub("'", "'\\''") .. "'"
+end
+
+-- Run the plugin's list script for real, with stub, a shell script, as the
+-- only wt on PATH. Returns what the script printed, its error output and its
+-- exit code.
+local function run_list_script(script, stub)
+  local dir = fake.tmp .. "/wt-stub"
+  os.execute("mkdir -p " .. shell_quote(dir))
+  local f = assert(io.open(dir .. "/wt", "w"))
+  f:write("#!/bin/sh\n", stub, "\n")
+  f:close()
+  os.execute("chmod +x " .. shell_quote(dir .. "/wt"))
+  local errors = dir .. "/stderr"
+  local pipe = assert(io.popen("PATH=" .. shell_quote(dir .. ":/usr/bin:/bin") .. " /bin/sh -c "
+    .. shell_quote(script) .. " 2>" .. shell_quote(errors) .. '; echo "exit $?"'))
+  local out = pipe:read("*a")
+  pipe:close()
+  local e = assert(io.open(errors, "r"))
+  local stderr = e:read("*a")
+  e:close()
+  local stdout, code = out:match("^(.*)exit (%d+)\n$")
+  return stdout, stderr, tonumber(code)
 end
 
 --------------------------------------------------------------------------------
@@ -187,10 +229,12 @@ do
       and prompt.items[2].detail == "worktree" and prompt.items[1].detail == "main")
   t.check("a branch shows a branch icon", prompt.items[3].icon == "branch" and prompt.items[3].detail == "branch")
   t.check("typed text is accepted, to create a branch", prompt.allow_other == true and prompt.title == "Worktree")
+  local list = lists()[1]
   t.check("git and wt run in the focused terminal's directory through the login shell",
-    ran("wt list --format=json").cwd == FEAT
-      and t.same_list(ran("wt list --format=json").shell,
-        { "/bin/zsh", "-lc", 'exec "$@"', "rex-worktrunk", "wt", "list", "--format=json" }))
+    list.cwd == FEAT and ran("git rev-parse --show-toplevel").cwd == FEAT
+      and t.same_list(list.shell,
+        { "/bin/zsh", "-lc", 'exec "$@"', "rex-worktrunk", "/bin/sh", "-c", list.argv[3] }))
+  t.check("the worktrees are listed once, in one login shell", #lists() == 1)
 end
 
 do
@@ -219,9 +263,10 @@ do
   local M = fresh()
   fake.env.SHELL = "/opt/homebrew/bin/fish"
   M.open(key_ctx())
+  local list = lists()[1]
   t.check("fish runs commands with $argv",
-    t.same_list(ran("wt list --format=json").shell,
-      { "/opt/homebrew/bin/fish", "-l", "-c", "exec $argv", "wt", "list", "--format=json" }))
+    t.same_list(list.shell,
+      { "/opt/homebrew/bin/fish", "-l", "-c", "exec $argv", "/bin/sh", "-c", list.argv[3] }))
 end
 
 do
@@ -244,6 +289,51 @@ do
   fake.cwd = nil
   local err = t.error_of(M.open, key_ctx())
   t.check("an unknown working directory is an error", err and err:find("working directory", 1, true), err)
+end
+
+--------------------------------------------------------------------------------
+t.section("how the worktrees are listed")
+--------------------------------------------------------------------------------
+
+do
+  -- The script the plugin runs, run for real against stand-ins for wt.
+  local M = fresh()
+  M.open(key_ctx())
+  local script = lists()[1].argv[3]
+
+  local out, err, code = run_list_script(script, [[
+case "$*" in
+  "list --format=json --minimal") echo minimal ;;
+  *) echo full ;;
+esac]])
+  t.check("a wt that has --minimal is asked for the minimal list only",
+    out == "minimal\n" and err == "" and code == 0, out .. err)
+
+  out, err, code = run_list_script(script, [[
+case "$*" in
+  *--minimal*) echo "error: unexpected argument '--minimal' found" >&2; exit 2 ;;
+  *) echo full ;;
+esac]])
+  t.check("an older wt, which refuses --minimal, is asked for the full list, without its refusal showing",
+    out == "full\n" and err == "" and code == 0, out .. err)
+
+  out, err, code = run_list_script(script, 'echo "boom: $*" >&2; exit 1')
+  t.check("a wt that can't list fails with the full list's error",
+    out == "" and err == "boom: list --format=json\n" and code == 1, out .. err)
+end
+
+do
+  local M = fresh()
+  repo.rows = { schema = 2, collected = { minimal = true, ci = false, summary = false }, items = {
+    { branch = "main", worktree = { path = MAIN, main = true, current = false } },
+    { branch = "feat", worktree = { path = FEAT, main = false, current = true } },
+    { worktree = { path = HOME .. "/src/app.detached", main = false, detached = true } },
+  } }
+  fake:answer("main")
+  local result = M.open(key_ctx())
+  t.check("reads the minimal list, which has no status, and leaves out a detached worktree",
+    t.same_list(item_ids(question()), { "main", "feat", "stale" }) and result.path == MAIN,
+    t.show(item_ids(question())))
 end
 
 --------------------------------------------------------------------------------

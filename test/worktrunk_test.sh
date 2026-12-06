@@ -94,6 +94,66 @@ else
 fi
 
 echo
+echo "listing with and without wt list --minimal"
+# Stand-ins that sit in front of the installed wt, so both kinds of worktrunk
+# are checked whichever one is installed.
+REAL_WT=$(command -v wt)
+export REAL_WT WT_LOG=$tmp/wt.log
+mkdir "$tmp/old-wt" "$tmp/new-wt"
+cat >"$tmp/old-wt/wt" <<'STUB'
+#!/usr/bin/env bash
+# A worktrunk from before --minimal: refuses the flag the way wt does.
+for arg in "$@"; do
+    if [[ $arg == --minimal ]]; then
+        echo "error: unexpected argument '--minimal' found" >&2
+        exit 2
+    fi
+done
+exec "$REAL_WT" "$@"
+STUB
+cat >"$tmp/new-wt/wt" <<'STUB'
+#!/usr/bin/env bash
+# A worktrunk with --minimal: writes down each list it is asked for in
+# $WT_LOG, and fails a list without the flag, so asking for one shows.
+args=()
+minimal=false
+for arg in "$@"; do
+    if [[ $arg == --minimal ]]; then minimal=true; else args+=("$arg"); fi
+done
+if [[ ${1:-} == list ]]; then
+    echo "$*" >>"$WT_LOG"
+    $minimal || { echo "asked for the full list" >&2; exit 1; }
+fi
+exec "$REAL_WT" "${args[@]}"
+STUB
+chmod +x "$tmp/old-wt/wt" "$tmp/new-wt/wt"
+
+# with_wt KIND COMMAND...: run COMMAND with the old or new stand-in as wt.
+with_wt() {
+    local kind=$1
+    shift
+    PATH=$tmp/$kind-wt:$PATH "$@"
+}
+
+same "an older wt, which refuses --minimal, lists for the switch picker" \
+    "$(cd "$repo" && with_wt old "$script" pick --list)" feat/demo main stale-branch
+same "and for the remove picker" "$(cd "$repo" && with_wt old "$script" remove --list)" feat/demo
+same "and a pick opens its worktree" \
+    "$(with_wt old handed_back "$repo" $'dem\nfeat/demo' pick)" \
+    "do worktree_go path=$worktree from=$repo branch=feat/demo main=$repo"
+
+: >"$WT_LOG"
+same "a wt with --minimal lists for the switch picker" \
+    "$(cd "$repo" && with_wt new "$script" pick --list)" feat/demo main stale-branch
+same "and for the remove picker" "$(cd "$repo" && with_wt new "$script" remove --list)" feat/demo
+same "and a pick opens its worktree" \
+    "$(with_wt new handed_back "$repo" $'dem\nfeat/demo' pick)" \
+    "do worktree_go path=$worktree from=$repo branch=feat/demo main=$repo"
+# The pick lists twice: for fzf, then for the worktree's path and main checkout.
+same "asking only for the minimal list" "$(sort -u "$WT_LOG") $(wc -l <"$WT_LOG" | tr -d ' ')" \
+    "list --format=json --minimal 4"
+
+echo
 echo "picking"
 # fzf --print-query prints the query, then the selection if there is one.
 same "a match opens its worktree, saying where the pick came from" \

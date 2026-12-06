@@ -19,6 +19,8 @@ https://github.com/user-attachments/assets/3f925aba-0438-4f44-abb9-08d052d9a0a2
 
 Requires `wt` ≥ 0.60, `fzf` and `jq` on your login shell's `PATH`.
 
+The pickers open faster with a worktrunk that has `wt list --minimal`, which is in releases after 0.83.0. Older versions work as before.
+
 ```sh
 git clone https://github.com/haxybaxy/rex-worktrunk ~/.config/rex/rex-worktrunk
 ```

@@ -305,13 +305,20 @@ local function checkout_top(dir)
   return nil
 end
 
+-- Lists the worktrees with --minimal, which leaves out the status worktrunk
+-- would work out for each one and no picker shows. A wt that doesn't know the
+-- flag (0.83 and earlier) refuses it at once, and is then asked for the full
+-- list. Both happen in one login shell, which costs more to start than the
+-- refusal does.
+local WT_LIST = { "/bin/sh", "-c", "wt list --format=json --minimal 2>/dev/null || wt list --format=json" }
+
 -- What `wt list` reports, one table per row:
 --   { kind = "worktree" or "branch", branch = name or nil, path = dir or nil,
 --     is_main = true or false }
 -- whichever of worktrunk's JSON schemas it printed: a bare array of rows with
 -- path and is_main, or { items = rows } with worktree.path and worktree.main.
 local function wt_rows(dir)
-  local result = run(dir, { "wt", "list", "--format=json" }, 20)
+  local result = run(dir, WT_LIST, 20)
   if not result.ok then raise("wt list failed: " .. first_line(result.stderr)) end
   local data, err = rex.json.decode(result.stdout)
   if type(data) ~= "table" then raise("can't read wt list's output: " .. tostring(err)) end
