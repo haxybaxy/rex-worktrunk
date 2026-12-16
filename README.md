@@ -37,6 +37,22 @@ Turn on **Rex → Settings → Rex Server → Remote Control** (required), then 
 
 Both pickers are also in the command palette under "Worktree".
 
+### With Amber
+
+With the [Amber](https://github.com/rawnly/amber) plugin manager, declare the plugin instead of cloning it. `opts` takes the [options](#options) below:
+
+```lua
+amber.setup({
+  plugins = {
+    { "haxybaxy/rex-worktrunk", opts = { base = "@" } },
+  },
+})
+rex.bind("ctrl+space>g", "worktree")
+rex.bind("ctrl+space>d", "worktree_remove")
+```
+
+Then run `rex config reload` and `amber install`. If you cloned the plugin before, remove its `require` line.
+
 ## Options
 
 ```lua
@@ -131,7 +147,7 @@ rex-session = "command -v rex >/dev/null 2>&1 && rex --autostart=false do worktr
 
 ## Gotchas
 
-- **Remote Rex servers**: clone the plugin to the same path under `~` on every host.
+- **Remote Rex servers**: clone the plugin to the same path under `~` on every host, or install it with Amber on each.
 - **Symlinked `init.lua`**: clone next to the symlink, not its target.
 - **`ctrl+space` as a prefix**: to still send it to the terminal, add `rex.bind("ctrl+space>ctrl+space", "pane.send_key", { key = "ctrl+space" })`.
 
@@ -140,6 +156,8 @@ rex-session = "command -v rex >/dev/null 2>&1 && rex --autostart=false do worktr
 ```sh
 git -C ~/.config/rex/rex-worktrunk pull && rex config reload
 ```
+
+With Amber: `amber update haxybaxy/rex-worktrunk`.
 
 ## Development
 
