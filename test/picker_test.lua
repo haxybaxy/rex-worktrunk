@@ -13,11 +13,14 @@ local fake = require("fake_rex").install()
 local REPO = "/src/app"
 local ctx = { origin = "key", session_id = "session:here", block_id = "block:focused" }
 
+-- The plugin with the float picker, which is not the default.
 local function fresh(opts)
   fake:reset()
   fake.cwd = REPO
   fake.env.HOME = "/home/me"
-  return t.load_plugin(opts)
+  local options = { picker = "float" }
+  for k, v in pairs(opts or {}) do options[k] = v end
+  return t.load_plugin(options)
 end
 
 -- The new_layer request of the last picker opened.
@@ -56,8 +59,7 @@ do
       and layer.layout.block.label == "worktree")
   t.check("floats where the bounds option says",
     t.same_list(layer.bounds, { 0.15, 0.1, 0.7, 0.8 }), t.show(layer.bounds))
-  t.check("uses the float by default, without asking in the palette",
-    M.options.picker == "float" and #fake:calls_to("ui.pick") == 0)
+  t.check("doesn't ask in the palette", #fake:calls_to("ui.pick") == 0)
 end
 
 do

@@ -8,8 +8,8 @@
 --
 -- Actions:
 --   worktree         Picker over the worktrees and branches of the repo the
---                    focused terminal is in: fzf in a float, or Rex's command
---                    palette with picker = "native". A match switches to it; a
+--                    focused terminal is in: Rex's command palette, or fzf in
+--                    a float with picker = "float". A match switches to it; a
 --                    typed name that matches nothing creates a worktree for a
 --                    new branch (in fzf, alt-enter forces the typed name).
 --                    Either way the worktree opens as a Rex session, or with
@@ -47,15 +47,15 @@
 --   session or tab that is already remembered is used as it is.
 --
 -- How the pickers hand back:
---   picker = "float", the default: the float runs worktrunk.sh, which picks
---   with fzf, runs worktrunk and hands the result back with `rex do`. The app
---   accepts a session switch from the CLI only with Remote Control on (Rex →
---   Settings → Rex Server).
---   picker = "native": the action asks in Rex's command palette with
---   rex.ui.pick, which pauses it until the person answers. A pick of an
+--   picker = "native", the default: the action asks in Rex's command palette
+--   with rex.ui.pick, which pauses it until the person answers. A pick of an
 --   existing worktree is finished in the action, so it needs no Remote
 --   Control. Creating or removing a worktree goes on in the float without fzf,
 --   where worktrunk's hooks and prompts can be seen (see The native picker).
+--   picker = "float", also used when Rex can't ask in the palette: the float
+--   runs worktrunk.sh, which picks with fzf, runs worktrunk and hands the
+--   result back with `rex do`. The app accepts a session switch from the CLI
+--   only with Remote Control on (Rex → Settings → Rex Server).
 --
 -- Sections: options · paths and strings · Rex queries · commands in the repo ·
 -- session registry · worktree sessions · worktree tabs · the app · the picker
@@ -63,7 +63,7 @@
 
 local M = {}
 
-M.version = "0.5.1"
+M.version = "0.6.0"
 
 --------------------------------------------------------------------------------
 -- Options
@@ -79,10 +79,10 @@ M.options = {
   slugify = false,
   -- Where the pickers float: x, y, width, height as fractions of the window.
   bounds = { 0.15, 0.1, 0.7, 0.8 },
-  -- How the pickers ask: "float" runs fzf in a floating terminal; "native"
-  -- lists in Rex's command palette, and uses the float when Rex can't ask
-  -- there. See The native picker below.
-  picker = "float",
+  -- How the pickers ask: "native" lists in Rex's command palette, and uses the
+  -- float when Rex can't ask there; "float" always runs fzf in a floating
+  -- terminal. See The native picker below.
+  picker = "native",
   -- How worktrees are grouped: "session" gives each worktree a session of its
   -- own; "tab" gives each repository one session, and each of its worktrees a
   -- tab in it. See Worktree tabs below.
@@ -126,7 +126,7 @@ local OPTION_TYPES = {
 
 -- The values that the options with a fixed set of them take.
 local CHOICES = {
-  picker = { "float", "native" },
+  picker = { "native", "float" },
   group  = { "session", "tab" },
 }
 

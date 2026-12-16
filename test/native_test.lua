@@ -1,4 +1,4 @@
--- Checks the native picker (picker = "native") against the fake rex in
+-- Checks the native picker, the default, against the fake rex in
 -- fake_rex.lua: what it lists in the palette, what it does with each answer,
 -- and when it uses the float instead. Needs only Lua 5.1 (or LuaJIT):
 --
@@ -72,7 +72,7 @@ local function fresh(opts)
     refs = { "refs/heads/feat", "refs/heads/main", "refs/heads/stale",
              "refs/remotes/origin/HEAD", "refs/remotes/origin/main" },
   }
-  local options = { script = SCRIPT, picker = "native" }
+  local options = { script = SCRIPT }
   for k, v in pairs(opts or {}) do options[k] = v end
   return t.load_plugin(options)
 end
@@ -152,15 +152,15 @@ t.section("the option")
 do
   local M = fresh{ picker = "fzf" }
   t.check("an unknown picker is ignored with a warning",
-    M.options.picker == "float" and #fake:warnings() == 1 and fake:warnings()[1]:find("picker", 1, true),
+    M.options.picker == "native" and #fake:warnings() == 1 and fake:warnings()[1]:find("picker", 1, true),
     t.show(fake:warnings()))
 end
 
 do
   local M = fresh()
   M.open(key_ctx())
-  t.check("native asks in the palette instead of opening a float",
-    #questions() == 1 and #floats() == 0)
+  t.check("asks in the palette by default, without opening a float",
+    M.options.picker == "native" and #questions() == 1 and #floats() == 0)
 end
 
 do

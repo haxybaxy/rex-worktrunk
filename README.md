@@ -10,16 +10,42 @@ https://github.com/user-attachments/assets/3f925aba-0438-4f44-abb9-08d052d9a0a2
 
 ## Features
 
-- **Switch or create**: fuzzy-pick a worktree or branch to jump to its session. Type a new name to create a branch and worktree. <kbd>Alt</kbd>+<kbd>Enter</kbd> forces the typed name. Worktrunk shortcuts work: `^` (default branch), `-` (previous), `pr:N`, `mr:N`, PR/MR URLs.
+- **Switch or create**: fuzzy-pick a worktree or branch to jump to its session. Type a new name to create a branch and worktree. Worktrunk shortcuts work: `^` (default branch), `-` (previous), `pr:N`, `mr:N`, PR/MR URLs.
 - **Remove**: pick a worktree to remove. Worktrunk still refuses unmerged or dirty ones. Its session closes and you return to the session you came from.
 - **One session per worktree**: picking a worktree again reopens its session. Sessions are tracked by path, so you can rename them freely.
 - **Or one session per repository**: with `group = "tab"`, each worktree is a tab in its repository's session (see [Tabs](#tabs)).
 
 ## Install
 
-Requires `wt` ≥ 0.60, `fzf` and `jq` on your login shell's `PATH`.
+Requires `wt` ≥ 0.60, `jq` and, for the [float picker](#pickers), `fzf` on your login shell's `PATH`.
 
 The pickers open faster with a worktrunk that has `wt list --minimal`, which is in releases after 0.83.0. Older versions work as before.
+
+Turn on **Rex → Settings → Rex Server → Remote Control** (needed to create and remove worktrees), then install with or without a plugin manager.
+
+### With Amber
+
+Declare the plugin in your [Amber](https://github.com/rawnly/amber) setup in `~/.config/rex/init.lua`. `opts` takes the [options](#options) below:
+
+```lua
+amber.setup({
+  plugins = {
+    { "haxybaxy/rex-worktrunk", opts = { base = "@" } },
+  },
+})
+rex.bind("ctrl+space>g", "worktree")
+rex.bind("ctrl+space>d", "worktree_remove")
+```
+
+Then install it:
+
+```sh
+rex config reload && amber install
+```
+
+If you cloned the plugin before, remove its `require` line.
+
+### Without Amber
 
 ```sh
 git clone https://github.com/haxybaxy/rex-worktrunk ~/.config/rex/rex-worktrunk
@@ -33,7 +59,7 @@ rex.bind("ctrl+space>g", "worktree")
 rex.bind("ctrl+space>d", "worktree_remove")
 ```
 
-Turn on **Rex → Settings → Rex Server → Remote Control** (required), then run `rex config reload`.
+Then run `rex config reload`.
 
 Both pickers are also in the command palette under "Worktree".
 
@@ -45,7 +71,7 @@ require("rex-worktrunk").setup{
   remotes = false,                    -- also list remote-tracking branches
   slugify = false,                    -- "Fix Login Bug" becomes fix-login-bug
   bounds  = { 0.15, 0.1, 0.7, 0.8 },  -- float x, y, width, height as fractions of the window
-  picker  = "float",                  -- "native" lists in Rex's command palette instead (see below), make sure your server has API v17 or later
+  picker  = "native",                 -- "float" picks with fzf in a floating terminal instead (see below)
   group   = "session",                -- "tab" opens each worktree as a tab in its repository's session (see below)
   label   = nil,                      -- function(path, worktree) -> label for a new session or tab
   layout  = nil,                      -- function(label, path, worktree) -> rex.layout for a new session or tab
@@ -99,15 +125,15 @@ other-repo           ← session
 
 Changing `group` only affects worktrees opened afterwards. A worktree that already has a session or tab keeps it until it is removed.
 
-## Native picker
-> [!NOTE] 
-> This option will become the default once more people update.
+## Pickers
 
-`picker = "native"` lists worktrees and branches in Rex's command palette instead of fzf. It needs a Rex whose server and app can show palette prompts (`rex.ui`, server API revision 17 or later).
+`picker = "native"`, the default since 0.6.0, lists worktrees and branches in Rex's command palette. It needs a Rex whose server and app can show palette prompts (`rex.ui`, server API revision 17 or later).
 
 - Picking an existing worktree switches in place: no float, and no Remote Control needed.
 - Creating a worktree (a new name, a branch without one, `pr:N`) and removing one still run in the float, so worktrunk's hooks and prompts stay visible.
 - The fzf float is used when Rex can't ask in the palette, and for sessions on remote hosts.
+
+`picker = "float"` always picks with fzf in a floating terminal, as before 0.6.0. <kbd>Alt</kbd>+<kbd>Enter</kbd> there creates the typed name even when it matches something.
 
 ## CLI
 
@@ -131,11 +157,19 @@ rex-session = "command -v rex >/dev/null 2>&1 && rex --autostart=false do worktr
 
 ## Gotchas
 
-- **Remote Rex servers**: clone the plugin to the same path under `~` on every host.
+- **Remote Rex servers**: clone the plugin to the same path under `~` on every host, or install it with Amber on each.
 - **Symlinked `init.lua`**: clone next to the symlink, not its target.
 - **`ctrl+space` as a prefix**: to still send it to the terminal, add `rex.bind("ctrl+space>ctrl+space", "pane.send_key", { key = "ctrl+space" })`.
 
 ## Upgrade
+
+With Amber:
+
+```sh
+amber update haxybaxy/rex-worktrunk
+```
+
+Without Amber:
 
 ```sh
 git -C ~/.config/rex/rex-worktrunk pull && rex config reload
