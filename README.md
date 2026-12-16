@@ -21,6 +21,32 @@ Requires `wt` ≥ 0.60, `jq` and, for the [float picker](#pickers), `fzf` on you
 
 The pickers open faster with a worktrunk that has `wt list --minimal`, which is in releases after 0.83.0. Older versions work as before.
 
+Turn on **Rex → Settings → Rex Server → Remote Control** (needed to create and remove worktrees), then install with or without a plugin manager.
+
+### With Amber
+
+Declare the plugin in your [Amber](https://github.com/rawnly/amber) setup in `~/.config/rex/init.lua`. `opts` takes the [options](#options) below:
+
+```lua
+amber.setup({
+  plugins = {
+    { "haxybaxy/rex-worktrunk", opts = { base = "@" } },
+  },
+})
+rex.bind("ctrl+space>g", "worktree")
+rex.bind("ctrl+space>d", "worktree_remove")
+```
+
+Then install it:
+
+```sh
+rex config reload && amber install
+```
+
+If you cloned the plugin before, remove its `require` line.
+
+### Without Amber
+
 ```sh
 git clone https://github.com/haxybaxy/rex-worktrunk ~/.config/rex/rex-worktrunk
 ```
@@ -33,25 +59,9 @@ rex.bind("ctrl+space>g", "worktree")
 rex.bind("ctrl+space>d", "worktree_remove")
 ```
 
-Turn on **Rex → Settings → Rex Server → Remote Control** (needed to create and remove worktrees), then run `rex config reload`.
+Then run `rex config reload`.
 
 Both pickers are also in the command palette under "Worktree".
-
-### With Amber
-
-With the [Amber](https://github.com/rawnly/amber) plugin manager, declare the plugin instead of cloning it. `opts` takes the [options](#options) below:
-
-```lua
-amber.setup({
-  plugins = {
-    { "haxybaxy/rex-worktrunk", opts = { base = "@" } },
-  },
-})
-rex.bind("ctrl+space>g", "worktree")
-rex.bind("ctrl+space>d", "worktree_remove")
-```
-
-Then run `rex config reload` and `amber install`. If you cloned the plugin before, remove its `require` line.
 
 ## Options
 
@@ -153,11 +163,17 @@ rex-session = "command -v rex >/dev/null 2>&1 && rex --autostart=false do worktr
 
 ## Upgrade
 
+With Amber:
+
+```sh
+amber update haxybaxy/rex-worktrunk
+```
+
+Without Amber:
+
 ```sh
 git -C ~/.config/rex/rex-worktrunk pull && rex config reload
 ```
-
-With Amber: `amber update haxybaxy/rex-worktrunk`.
 
 ## Development
 
