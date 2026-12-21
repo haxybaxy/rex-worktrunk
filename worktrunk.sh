@@ -4,10 +4,10 @@
 # (https://github.com/devashish2203/herdr-worktrunk). Started by init.lua in
 # a floating terminal whose working directory is the repo to act on.
 #
-#   worktrunk.sh pick [--base BRANCH] [--remotes] [--slugify]
+#   worktrunk.sh pick [--base BRANCH] [--remotes] [--slugify] [--no-open]
 #   worktrunk.sh remove
 #   worktrunk.sh pick|remove --list      # print the candidates and exit
-#   worktrunk.sh switch NAME [--base BRANCH] [--slugify]
+#   worktrunk.sh switch NAME [--base BRANCH] [--slugify] [--no-open]
 #   worktrunk.sh remove NAME
 #
 # switch NAME and remove NAME do what pick and remove do after their fzf
@@ -23,7 +23,10 @@
 #         with the plugin's group = "tab" as a tab, via `rex do worktree_go`,
 #         which is also told the worktree this float started in, so the plugin
 #         can remember this float's session ($REX_SESSION) or tab as that
-#         worktree's and as where the pick came from.
+#         worktree's and as where the pick came from. With --no-open (the
+#         plugin's open_new = false) a worktree that worktrunk had to create
+#         is not handed to Rex: nothing opens for it and the app stays where
+#         it is. A worktree that already existed is opened as usual.
 # remove: fzf over removable worktrees (never the main checkout), then
 #         `wt remove --foreground` with worktrunk's own confirmation and
 #         safety checks, then the worktree's Rex session or tab is closed via
@@ -118,12 +121,13 @@ wt_items() {
 
 # Switch / create picker
 pick() {
-    local base="" remotes=false slugify=false list_only=false
+    local base="" remotes=false slugify=false open=true list_only=false
     while [[ $# -gt 0 ]]; do
         case $1 in
             --base)    base=$2; shift 2 ;;
             --remotes) remotes=true; shift ;;
             --slugify) slugify=true; shift ;;
+            --no-open) open=false; shift ;;
             --list)    list_only=true; shift ;;
             *) red "unknown pick option: $1" >&2; exit 2 ;;
         esac
@@ -167,32 +171,34 @@ pick() {
     name=${choice##*$'\n'}            # last line: the selection if any, else the query
     [[ -z $name ]] && return 0
 
-    switch_to "$name" "$base" "$slugify"
+    switch_to "$name" "$base" "$slugify" "$open"
 }
 
 # Switch / create for a name chosen in Rex's palette: pick without fzf. The
 # name comes first, so worktrunk's "-" shortcut isn't taken for an option.
 switch_named() {
-    [[ -n ${1:-} ]] || { red "usage: worktrunk.sh switch NAME [--base BRANCH] [--slugify]" >&2; exit 2; }
-    local name=$1 base="" slugify=false
+    [[ -n ${1:-} ]] || { red "usage: worktrunk.sh switch NAME [--base BRANCH] [--slugify] [--no-open]" >&2; exit 2; }
+    local name=$1 base="" slugify=false open=true
     shift
     while [[ $# -gt 0 ]]; do
         case $1 in
             --base)    base=$2; shift 2 ;;
             --slugify) slugify=true; shift ;;
+            --no-open) open=false; shift ;;
             *) red "unknown switch option: $1" >&2; exit 2 ;;
         esac
     done
     in_repo || return 1
     need jq; need wt
-    switch_to "$name" "$base" "$slugify"
+    switch_to "$name" "$base" "$slugify" "$open"
 }
 
 # Switch to NAME, creating its branch and worktree when needed, and hand the
 # worktree back to Rex. BASE is where a new branch starts ("" for worktrunk's
-# default); SLUGIFY is true or false.
+# default); SLUGIFY is true or false; so is OPEN, and when it is false a
+# worktree that had to be created is not handed back.
 switch_to() {
-    local name=$1 base=$2 slugify=$3
+    local name=$1 base=$2 slugify=$3 open=$4
 
     if $slugify && ! is_shortcut "$name" && ! ref_exists "$name"; then
         local slug
@@ -215,6 +221,13 @@ switch_to() {
     local result
     if ! result=$(command wt "${wtargs[@]}" --no-cd --format=json); then
         hold "wt switch failed (see above)."; return 1
+    fi
+
+    # worktrunk says whether it created the worktree ("created") or found it
+    # ("existing", "already_at"), whatever $name was: a new name, a branch
+    # without a worktree, a shortcut. A created one stays unopened when asked.
+    if ! $open && [[ $(jq -r '.action // empty' <<<"$result" 2>/dev/null) == created ]]; then
+        return 0
     fi
 
     # The branch is worktrunk's answer, not $name, which may be a shortcut.
@@ -299,5 +312,5 @@ case ${1:-} in
     pick)   shift; pick "$@" ;;
     switch) shift; switch_named "$@" ;;
     remove) shift; remove "$@" ;;
-    *) red "usage: worktrunk.sh pick [--base BRANCH] [--remotes] [--slugify] | switch NAME [--base BRANCH] [--slugify] | remove [NAME]" >&2; exit 2 ;;
+    *) red "usage: worktrunk.sh pick [--base BRANCH] [--remotes] [--slugify] [--no-open] | switch NAME [--base BRANCH] [--slugify] [--no-open] | remove [NAME]" >&2; exit 2 ;;
 esac

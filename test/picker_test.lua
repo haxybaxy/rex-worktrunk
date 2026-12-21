@@ -81,6 +81,14 @@ do
 end
 
 do
+  local M = fresh{ script = "/opt/wt/worktrunk.sh", open_new = false }
+  M.open(ctx)
+  t.check("passes --no-open when open_new is false",
+    t.same_list(script_args(command_of(last_layer())), { "pick", "--base", "@", "--no-open" }),
+    t.show(command_of(last_layer())))
+end
+
+do
   local M = fresh{ script = "/opt/wt/worktrunk.sh" }
   local first = M.open(ctx).layer_id
   M.open(ctx)
