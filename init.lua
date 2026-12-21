@@ -13,7 +13,9 @@
 --                    typed name that matches nothing creates a worktree for a
 --                    new branch (in fzf, alt-enter forces the typed name).
 --                    Either way the worktree opens as a Rex session, or with
---                    group = "tab" as a tab in its repository's session.
+--                    group = "tab" as a tab in its repository's session. With
+--                    open_new = false a worktree the pick creates is not
+--                    opened, and the app stays where it is.
 --   worktree_remove  Picker over removable worktrees, never the main checkout.
 --                    worktrunk runs the removal with its own checks, then the
 --                    worktree's Rex session or tab is closed.
@@ -63,7 +65,7 @@
 
 local M = {}
 
-M.version = "0.6.0"
+M.version = "0.7.0"
 
 --------------------------------------------------------------------------------
 -- Options
@@ -87,6 +89,11 @@ M.options = {
   -- own; "tab" gives each repository one session, and each of its worktrees a
   -- tab in it. See Worktree tabs below.
   group = "session",
+  -- Whether a worktree the picker creates is opened, as a session or tab.
+  -- With false it is only created: nothing opens for it, the app stays where
+  -- it is, and the worktree opens when it is picked later. A pick of a
+  -- worktree that already exists is opened either way.
+  open_new = true,
   -- function(label, path, worktree) returning the layout for a new session or
   -- tab, built with rex.layout. The default is one shell started in the
   -- worktree.
@@ -118,6 +125,7 @@ local OPTION_TYPES = {
   bounds  = { "table" },
   picker  = { "string" },
   group   = { "string" },
+  open_new = { "boolean" },
   layout  = { "function" },
   label   = { "function" },
   on_created = { "function" },
@@ -805,7 +813,8 @@ local function open_picker(ctx, command, label, cwd)
   return layer
 end
 
--- The script's --base and --slugify arguments, and --remotes when asked for.
+-- The script's --base, --slugify and --no-open arguments, and --remotes when
+-- asked for.
 local function script_flags(with_remotes)
   local args = {}
   if type(M.options.base) == "string" and M.options.base ~= "" then
@@ -814,6 +823,7 @@ local function script_flags(with_remotes)
   end
   if with_remotes and M.options.remotes then args[#args + 1] = "--remotes" end
   if M.options.slugify then args[#args + 1] = "--slugify" end
+  if M.options.open_new == false then args[#args + 1] = "--no-open" end
   return args
 end
 

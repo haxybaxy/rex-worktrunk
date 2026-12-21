@@ -198,6 +198,28 @@ same "a worktrunk shortcut passes through, with the branch it stands for" \
 same "no name hands nothing back" "$(handed_back "$repo" stale-branch switch)" ""
 
 echo
+echo "creating without opening"
+# --no-open is the plugin's open_new = false: a worktree that had to be
+# created is not handed to rex, and one that was already there still is.
+same "a new name is created and not opened" \
+    "$(handed_back "$repo" 'quiet-idea' pick --base @ --no-open)$([[ -d $repo.quiet-idea ]] && echo there)" there
+same "nor is a new worktree for an existing branch" \
+    "$(git -C "$repo" branch quiet-branch; handed_back "$repo" $'quiet-b\nquiet-branch' pick --no-open)$([[ -d $repo.quiet-branch ]] && echo there)" \
+    there
+same "nor one for a name chosen in Rex's palette" \
+    "$(handed_back "$repo" stale-branch switch quiet-palette --base main --no-open)$([[ -d $repo.quiet-palette ]] && echo there)" \
+    there
+same "a worktree that already exists still opens" \
+    "$(handed_back "$repo" $'dem\nfeat/demo' pick --no-open)" \
+    "do worktree_go path=$worktree from=$repo branch=feat/demo main=$repo"
+same "as does the one just created, picked again" \
+    "$(handed_back "$repo" stale-branch switch quiet-idea --no-open)" \
+    "do worktree_go path=$repo.quiet-idea from=$repo branch=quiet-idea main=$repo"
+same "and a shortcut for a worktree that exists" \
+    "$(handed_back "$worktree" stale-branch switch '^' --no-open)" \
+    "do worktree_go path=$repo from=$worktree branch=main main=$repo"
+
+echo
 echo "removing"
 same "a removed worktree's session is closed" \
     "$(handed_back "$repo" 'new-idea' remove)" \

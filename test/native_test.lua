@@ -429,6 +429,20 @@ do
 end
 
 do
+  local M = fresh{ open_new = false }
+  fake:answer({ text = "new-idea" })
+  M.open(key_ctx())
+  t.check("with open_new = false, the float is told not to open what it creates",
+    t.same_list(float_args(), { "switch", "new-idea", "--base", "@", "--no-open" }), t.show(float_args() or {}))
+
+  fake:answer("main")
+  local result = M.open(key_ctx())
+  t.check("and an existing worktree still opens, without another float",
+    result.path == MAIN and result.created and #floats() == 1
+      and t.same_list(fake:selected(), { result.session_id }), t.show(fake:selected()))
+end
+
+do
   local M = fresh{ base = false }
   fake:answer({ text = "Fix Login Bug" })
   M.open(key_ctx())
