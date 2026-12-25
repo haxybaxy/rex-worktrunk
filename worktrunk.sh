@@ -20,7 +20,8 @@
 #         --base; alt-enter forces the typed name even when it fuzzy-matches.
 #         worktrunk shortcuts (^ default, - previous, pr:N, mr:N, PR/MR URLs)
 #         pass straight through. The worktree then opens as a Rex session, or
-#         with the plugin's group = "tab" as a tab, via `rex do worktree_go`,
+#         as a tab with the plugin's group = "tab" (in its repository's
+#         session) or "current-tab" (in this one), via `rex do worktree_go`,
 #         which is also told the worktree this float started in, so the plugin
 #         can remember this float's session ($REX_SESSION) or tab as that
 #         worktree's and as where the pick came from. With --no-open (the
