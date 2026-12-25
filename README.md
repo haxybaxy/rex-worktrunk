@@ -1,6 +1,6 @@
 # rex-worktrunk
 
-Git worktree pickers for [Rex](https://www.superlogical.com/rex), powered by [worktrunk](https://github.com/max-sixty/worktrunk). One key switches to or creates a worktree, another removes one. Each worktree gets its own Rex session, or a tab in its repository's session.
+Git worktree pickers for [Rex](https://www.superlogical.com/rex), powered by [worktrunk](https://github.com/max-sixty/worktrunk). One key switches to or creates a worktree, another removes one. Each worktree gets its own Rex session, or a tab in its repository's session or the one you are in.
 
 
 
@@ -14,6 +14,7 @@ https://github.com/user-attachments/assets/3f925aba-0438-4f44-abb9-08d052d9a0a2
 - **Remove**: pick a worktree to remove. Worktrunk still refuses unmerged or dirty ones. Its session closes and you return to the session you came from.
 - **One session per worktree**: picking a worktree again reopens its session. Sessions are tracked by path, so you can rename them freely.
 - **Or one session per repository**: with `group = "tab"`, each worktree is a tab in its repository's session (see [Tabs](#tabs)).
+- **Or tabs where you are**: with `group = "current-tab"`, a worktree of any repository opens as a tab in the session you picked it from (see [Tabs in the current session](#tabs-in-the-current-session)).
 - **Or create without opening**: with `open_new = false`, a new worktree is only created and you stay where you are (see [Create without opening](#create-without-opening)).
 
 ## Install
@@ -73,7 +74,8 @@ require("rex-worktrunk").setup{
   slugify = false,                    -- "Fix Login Bug" becomes fix-login-bug
   bounds  = { 0.15, 0.1, 0.7, 0.8 },  -- float x, y, width, height as fractions of the window
   picker  = "native",                 -- "float" picks with fzf in a floating terminal instead (see below)
-  group   = "session",                -- "tab" opens each worktree as a tab in its repository's session (see below)
+  group   = "session",                -- "tab" opens each worktree as a tab in its repository's session,
+                                      -- "current-tab" as a tab in the session you picked from (see below)
   open_new = true,                    -- false creates a worktree without opening a session or tab for it (see below)
   label   = nil,                      -- function(path, worktree) -> label for a new session or tab
   layout  = nil,                      -- function(label, path, worktree) -> rex.layout for a new session or tab
@@ -84,7 +86,7 @@ require("rex-worktrunk").setup{
 
 `worktree` is a table with `path`, `branch` and `main` (the main checkout).
 
-`on_created` gets what `worktree_go` returns as `result`. Call `rex.call("session.attach", { session_id = result.session_id })` before acting on the session. With `group = "tab"`, tabs the hook opens aren't closed with the worktree.
+`on_created` gets what `worktree_go` returns as `result`. Call `rex.call("session.attach", { session_id = result.session_id })` before acting on the session. With `group = "tab"` or `"current-tab"`, tabs the hook opens aren't closed with the worktree.
 
 <details>
 <summary>Example: custom label and layout</summary>
@@ -127,6 +129,22 @@ other-repo           ← session
 
 Changing `group` only affects worktrees opened afterwards. A worktree that already has a session or tab keeps it until it is removed.
 
+### Tabs in the current session
+
+`group = "current-tab"` opens a worktree as a tab in the session you picked it from, whichever repository it belongs to. It suits a feature that spans several repositories:
+
+```
+feature-x            ← the session you are in
+  api.feature-x      ← worktree of api
+  web.feature-x      ← worktree of web
+  worker.feature-x   ← worktree of worker
+```
+
+- **Labels**: a tab is labelled with the worktree's directory name, since the branch may be the same in each repository. `label` and `layout` apply to the tab.
+- **Already open**: a worktree that has a session or tab keeps it. Picking it takes you there, even from another session.
+- **Remove**: closes the worktree's tab and returns you to the tab you came from. Your session stays open.
+- **Outside Rex**: `rex do worktree_go` run from no session opens the tab in the repository's session, as `group = "tab"` does.
+
 ## Create without opening
 
 `open_new = false` creates a worktree without opening anything for it. The picker still runs `wt switch --create` with your `base` and `slugify`, but no session or tab opens and you stay where you are.
@@ -141,7 +159,7 @@ feature-x/           ← one session, opened by you
 ```
 
 - **What counts as creating**: a new name, a branch without a worktree, a `pr:N` that needs one. Worktrunk reports whether it created the worktree.
-- **Existing worktrees**: picking one opens its session or tab as usual, including one created this way earlier.
+- **Existing worktrees**: picking one opens its session or tab as usual, including one created this way earlier. With `group = "current-tab"`, you can create a worktree in each repository first, then open them one by one as tabs in one session.
 - **`on_created`**: not called, because no session or tab is created.
 
 ## Pickers
@@ -163,7 +181,7 @@ rex do worktree_go path=<worktree>                   # open a worktree's session
 rex do worktree_close path=<worktree> main=<repo>    # close a removed worktree's session or tab
 ```
 
-With `group = "tab"`, also pass `main=<repo>` to `worktree_go`, so the tab opens in that repository's session.
+With `group = "tab"`, also pass `main=<repo>` to `worktree_go`, so the tab opens in that repository's session. With `group = "current-tab"`, it opens in the session you run the command in.
 
 ## Optional: close sessions on any `wt remove`
 

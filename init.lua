@@ -12,10 +12,11 @@
 --                    a float with picker = "float". A match switches to it; a
 --                    typed name that matches nothing creates a worktree for a
 --                    new branch (in fzf, alt-enter forces the typed name).
---                    Either way the worktree opens as a Rex session, or with
---                    group = "tab" as a tab in its repository's session. With
---                    open_new = false a worktree the pick creates is not
---                    opened, and the app stays where it is.
+--                    Either way the worktree opens as a Rex session, with
+--                    group = "tab" as a tab in its repository's session, or
+--                    with group = "current-tab" as a tab in the session the
+--                    picker was used from. With open_new = false a worktree the
+--                    pick creates is not opened, and the app stays where it is.
 --   worktree_remove  Picker over removable worktrees, never the main checkout.
 --                    worktrunk runs the removal with its own checks, then the
 --                    worktree's Rex session or tab is closed.
@@ -48,6 +49,11 @@
 --   The option only decides how a worktree that has no place yet gets one. A
 --   session or tab that is already remembered is used as it is.
 --
+-- With group = "current-tab":
+--   A worktree's tab opens in the session the request came from, whichever
+--   repository the worktree belongs to. Tabs are tracked as with group = "tab",
+--   but the session is not remembered as the repository's.
+--
 -- How the pickers hand back:
 --   picker = "native", the default: the action asks in Rex's command palette
 --   with rex.ui.pick, which pauses it until the person answers. A pick of an
@@ -65,7 +71,7 @@
 
 local M = {}
 
-M.version = "0.7.0"
+M.version = "0.8.0"
 
 --------------------------------------------------------------------------------
 -- Options
@@ -87,7 +93,8 @@ M.options = {
   picker = "native",
   -- How worktrees are grouped: "session" gives each worktree a session of its
   -- own; "tab" gives each repository one session, and each of its worktrees a
-  -- tab in it. See Worktree tabs below.
+  -- tab in it; "current-tab" opens a worktree as a tab in the session the
+  -- request came from. See Worktree tabs below.
   group = "session",
   -- Whether a worktree the picker creates is opened, as a session or tab.
   -- With false it is only created: nothing opens for it, the app stays where
@@ -101,7 +108,8 @@ M.options = {
   -- function(path, worktree) returning the label of a new session or tab. It
   -- is only called when one is created, and never used to find one. The
   -- default, and the fallback for a nil, empty, failing or refused result, is
-  -- the directory's name; a tab is labelled with the branch when it is known.
+  -- the directory's name; a tab in its repository's session is labelled with
+  -- the branch when it is known.
   label = nil,
   -- function(result, worktree) called after a new session or tab is created.
   -- result is what worktree_go returns. Attach to the session before acting
@@ -135,7 +143,7 @@ local OPTION_TYPES = {
 -- The values that the options with a fixed set of them take.
 local CHOICES = {
   picker = { "native", "float" },
-  group  = { "session", "tab" },
+  group  = { "session", "tab", "current-tab" },
 }
 
 local SHELL_FLAVOR     = "com.superlogical.terminal.shell"
@@ -546,16 +554,17 @@ local function option_label(worktree)
 end
 
 -- The labels to try for a worktree's new session or tab, best first: the
--- label option's, then the directory's name. A tab is in a session that is
--- already named after the repository, so the branch, when the request said
--- it, comes before the directory's name.
-local function labels_for(worktree, as_tab)
+-- label option's, then the directory's name. A tab in its repository's session
+-- is in one already named after the repository, so there the branch, when the
+-- request said it, comes before the directory's name. Elsewhere the branch
+-- would not tell apart the worktrees of one feature in several repositories.
+local function labels_for(worktree, in_repo_session)
   local labels = {}
   local function add(label)
     if label and label ~= "" and not contains(labels, label) then labels[#labels + 1] = label end
   end
   add(option_label(worktree))
-  if as_tab then add(worktree.branch) end
+  if in_repo_session then add(worktree.branch) end
   add(basename(worktree.path))
   return labels
 end
@@ -654,11 +663,34 @@ end
 --     worktree's tab as its first.
 -- A request that doesn't say the main checkout is grouped under the worktree
 -- itself.
+--
+-- With group = "current-tab" the tab opens in the session the request came
+-- from instead. That session is not remembered as the repository's, so it is
+-- never closed with its last tab on that account, and the next worktree goes
+-- where its own request comes from. A request from no live session, as
+-- `rex do` outside Rex may make, is grouped by repository as above.
 --------------------------------------------------------------------------------
 
--- Open a tab for a worktree in its repository's session, creating the session
--- if the repository has none. Returns the worktree's registry entry.
-local function open_tab(registry, worktree)
+-- Open a tab in a session the connection is attached to. Returns its ID.
+local function new_tab(session_id, labels, layout)
+  local opened = create_labelled("tab", labels, function(label)
+    return rex.call("session.new_window", { session_id = session_id, window_label = label, layout = layout })
+  end)
+  return opened.window_id
+end
+
+-- Open a tab for a worktree: with group = "current-tab" in the session of
+-- here, the place the request came from (see request_place), else in its
+-- repository's session, creating that if the repository has none. Returns the
+-- worktree's registry entry.
+local function open_tab(registry, worktree, here)
+  if M.options.group == "current-tab" and here then
+    local labels = labels_for(worktree, false)
+    local layout = worktree_layout(labels[1], worktree)
+    -- request_place looked at the session, which attached to it.
+    return { session = here.session, window = new_tab(here.session, labels, layout) }
+  end
+
   local main = worktree.main
   if not (main and is_trackable(main)) then main = worktree.path end
   local labels = labels_for(worktree, true)
@@ -666,13 +698,11 @@ local function open_tab(registry, worktree)
 
   local repo, main_entry = registry.repos[main], registry.entries[main]
   local session_id = repo and repo.session or (main_entry and main_entry.session)
-  -- Looking at the session attaches to it, which the call below needs.
+  -- Looking at the session attaches to it, which new_tab needs.
   if session_id and Registry.tabs(registry, session_id) then
-    local opened = create_labelled("tab", labels, function(label)
-      return rex.call("session.new_window", { session_id = session_id, window_label = label, layout = layout })
-    end)
+    local window_id = new_tab(session_id, labels, layout)
     if not repo then registry.repos[main] = { session = session_id, adopted = true } end
-    return { session = session_id, window = opened.window_id }
+    return { session = session_id, window = window_id }
   end
 
   local created = create_labelled("tab", labels, function(label)
@@ -991,13 +1021,13 @@ end
 -- Actions and setup
 --------------------------------------------------------------------------------
 
--- Where a request came from: its session, when that still exists, and with
--- group = "tab" its tab too, which is the one holding the block the request
--- was made in, else the one the session shows.
+-- Where a request came from: its session, when that still exists, and when
+-- worktrees open as tabs its tab too, which is the one holding the block the
+-- request was made in, else the one the session shows.
 local function request_place(ctx, registry)
   if not registry.live[ctx.session_id] then return nil end
   local place = { session = ctx.session_id }
-  if M.options.group == "tab" then
+  if M.options.group ~= "session" then
     local view = Registry.tabs(registry, ctx.session_id)
     if view == nil then return nil end
     place.window = ctx.block_id and view.window_of[ctx.block_id] or view.active
@@ -1040,10 +1070,10 @@ function M.go(ctx, path, request)
       branch = request.branch,
       main   = request.main and normalize_path(request.main),
     }
-    if M.options.group == "tab" then
-      entry = open_tab(registry, worktree)
-    else
+    if M.options.group == "session" then
       entry = { session = create_session(worktree) }
+    else
+      entry = open_tab(registry, worktree, here)
     end
     if here then entry.origin, entry.origin_window = here.session, here.window end
     entries[path] = entry

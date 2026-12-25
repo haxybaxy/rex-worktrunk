@@ -1,6 +1,6 @@
--- Checks group = "tab": how a repository's session is found or created, and
--- how worktree tabs are opened, found, remembered and closed in it, against
--- the fake rex in fake_rex.lua. Needs only Lua 5.1 (or LuaJIT):
+-- Checks group = "tab" and "current-tab": how a repository's session is found
+-- or created, and how worktree tabs are opened, found, remembered and closed in
+-- it or in the session a pick came from, against the fake rex in fake_rex.lua. Needs only Lua 5.1 (or LuaJIT):
 --
 --   luajit test/tab_test.lua
 
@@ -452,6 +452,162 @@ do
   t.check("and is then not destroyed while other worktrees have tabs in it",
     not result.closed and fake:session(main) ~= nil and fake:window(main, fix.window_id) ~= nil
       and M.go(from(nil), FIX, request("fix")).window_id == fix.window_id)
+end
+
+--------------------------------------------------------------------------------
+t.section('group = "current-tab"')
+--------------------------------------------------------------------------------
+
+-- A second repository, with a worktree for the same feature.
+local API, API_FIX = "/src/api", "/src/api.fix"
+
+local function api_request(branch, from_path)
+  return { main = API, branch = branch, from = from_path }
+end
+
+local function fresh_current(opts)
+  opts = opts or {}
+  opts.group = "current-tab"
+  local M = fresh(opts)
+  fake.dirs[API], fake.dirs[API_FIX] = true, true
+  return M
+end
+
+-- One feature over two repositories: their worktrees were both opened from
+-- the same tab of the person's own session. Returns the plugin, the session,
+-- its first tab, that tab's block, and what opening each worktree returned.
+local function feature(opts)
+  local M = fresh_current(opts)
+  local home, home_tab, block = own_session("feature")
+  local fix = M.go(from(home, "key", block), FIX, request("fix", MAIN))
+  local api = M.go(from(home, "key", block), API_FIX, api_request("fix", API))
+  return M, home, home_tab, block, fix, api
+end
+
+do
+  local _, home, home_tab, _, fix, api = feature()
+  t.check("opens worktrees of different repositories as tabs in the session they were picked from",
+    fix.created and api.created and fix.session_id == home and api.session_id == home
+      and #fake.sessions == 1 and #fake:calls_to("session.create") == 0
+      and t.same_list(fake:window_ids(home), { home_tab, fix.window_id, api.window_id }),
+    t.show(fake:window_ids(home)))
+  t.check("labelled after their directories, as the branch may be the same in each",
+    t.same_list(fake:window_labels(home), { "", "app.fix", "api.fix" }), t.show(fake:window_labels(home)))
+  t.check("and shown in the app",
+    t.same_list(fake:shown(), { home .. "/" .. fix.window_id, home .. "/" .. api.window_id }), t.show(fake:shown()))
+  t.check("without remembering the session as either repository's",
+    t.same_list(fake:registry_lines(), {
+      API_FIX .. "\t" .. home .. "\t" .. home .. "\t\t" .. api.window_id .. "\t" .. home_tab,
+      MAIN .. "\t" .. home .. "\t\tadopted\t" .. home_tab,
+      FIX .. "\t" .. home .. "\t" .. home .. "\t\t" .. fix.window_id .. "\t" .. home_tab,
+    }), t.show(fake:registry_lines()))
+end
+
+do
+  local M, home, _, _, fix = feature()
+  local other = fake:add_session("other")
+  local again = M.go(from(other), FIX, request("fix"))
+  t.check("a worktree keeps its tab when it is picked from another session",
+    not again.created and again.session_id == home and again.window_id == fix.window_id
+      and #fake:window_ids(other) == 1)
+  local feat = M.go(from(other), FEAT, request("feat"))
+  t.check("while the same repository's next worktree opens in that other session",
+    feat.created and feat.session_id == other and #fake.sessions == 2)
+
+  fake:remove_window(home, fix.window_id)
+  local reopened = M.go(from(other), FIX, request("fix"))
+  t.check("and a tab closed by hand opens again in the session of the next pick",
+    reopened.created and reopened.session_id == other
+      and t.same_list(fake:window_ids(other), { fake:window_ids(other)[1], feat.window_id, reopened.window_id }),
+    t.show(fake:window_ids(other)))
+end
+
+do
+  local seen
+  local M = fresh_current{
+    label = function(_, worktree) return worktree.main:match("[^/]+$") .. " " .. worktree.branch end,
+    layout = function(label, path)
+      seen = { label, path }
+      return { block = { flavor = label } }
+    end,
+  }
+  local home = own_session("feature")
+  M.go(from(home), API_FIX, api_request("fix"))
+  t.check("uses the label and layout options for the tab",
+    t.same_list(fake:window_labels(home), { "", "api fix" }) and seen[1] == "api fix" and seen[2] == API_FIX
+      and fake:calls_to("session.new_window")[1].args.layout.block.flavor == "api fix"
+      and fake:session(home).label == "feature", t.show(fake:window_labels(home)))
+end
+
+do
+  local M = fresh_current{ label = function() return ("x"):rep(200) end }
+  local home = own_session("feature")
+  M.go(from(home), FIX, request("fix"))
+  t.check("falls back to the directory's name when Rex refuses the label, with a warning",
+    t.same_list(fake:window_labels(home), { "", "app.fix" }) and #fake:warnings() == 1, t.show(fake:warnings()))
+end
+
+do
+  local calls = {}
+  local M = fresh_current{ on_created = function(result, worktree) calls[#calls + 1] = { result, worktree } end }
+  local home = own_session("feature")
+  local fix = M.go(from(home), FIX, request("fix"))
+  M.go(from(home), FIX, request("fix"))
+  t.check("calls on_created once, for the new tab",
+    #calls == 1 and calls[1][1].session_id == home and calls[1][1].window_id == fix.window_id
+      and calls[1][2].main == MAIN)
+end
+
+do
+  local M = fresh_current()
+  local fix = M.go(from(nil), FIX, request("fix"))
+  t.check("a request from no session opens the tab in the repository's session",
+    fix.created and fake:session(fix.session_id).label == "app"
+      and t.same_list(fake:window_labels(fix.session_id), { "fix" }), t.show(fake:labels()))
+  local feat = M.go(from("session:gone"), FEAT, request("feat"))
+  t.check("as does one from a session that no longer exists",
+    feat.created and feat.session_id == fix.session_id and #fake.sessions == 1)
+end
+
+do
+  local M, home, home_tab, _, fix, api = feature()
+  fake.calls = {}
+  local result = M.close(from(home), API_FIX, API)
+  t.check("a removed worktree's tab is closed, and the app goes back to the tab it was opened from",
+    result.closed and result.window_id == api.window_id and result.moved_to_window == home_tab
+      and t.same_list(fake:shown(), { home .. "/" .. home_tab })
+      and t.same_list(fake:window_ids(home), { home_tab, fix.window_id }), t.show(fake:window_ids(home)))
+
+  fake:remove_window(home, home_tab)
+  t.check("the session stays, even when no tab is left",
+    M.close(from(home), FIX, MAIN).closed and fake:session(home) ~= nil and #fake:window_ids(home) == 0)
+end
+
+do
+  local S = fresh{ group = "session" }
+  local home = fake:add_session("home")
+  local fix = S.go(from(home), FIX, request("fix"))
+  local M = t.load_plugin{ group = "current-tab" }
+  local again = M.go(from(home), FIX, request("fix"))
+  t.check("a worktree that has a session of its own keeps it",
+    not again.created and again.session_id == fix.session_id and again.window_id == nil)
+  local feat = M.go(from(fix.session_id), FEAT, request("feat", FIX))
+  t.check("another can open as a tab in that session",
+    feat.created and feat.session_id == fix.session_id and feat.window_id ~= nil)
+  t.check("which is then not destroyed with the first",
+    not M.close(from(home), FIX, MAIN).closed and fake:window(fix.session_id, feat.window_id) ~= nil)
+end
+
+do
+  -- A repository's session from group = "tab" isn't where its next worktree
+  -- goes once the option is changed.
+  local T = fresh()
+  local fix = T.go(from(nil), FIX, request("fix"))
+  local M = t.load_plugin{ group = "current-tab" }
+  local home = own_session("feature")
+  local feat = M.go(from(home), FEAT, request("feat"))
+  t.check("a repository that has a session still opens its next worktree where it is picked",
+    feat.created and feat.session_id == home and #fake:window_ids(fix.session_id) == 1)
 end
 
 t.done(function() fake:cleanup() end)

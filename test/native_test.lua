@@ -393,6 +393,19 @@ do
 end
 
 do
+  local M = fresh{ group = "current-tab" }
+  local ctx = key_ctx()
+  local came_from = fake:window_ids(ctx.session_id)[1]
+  fake:answer("main")
+  local result = M.open(ctx)
+  t.check("with group = \"current-tab\", it opens as a tab in the session it was picked from",
+    result.created and result.session_id == ctx.session_id and #fake:calls_to("session.create") == 0
+      and t.same_list(fake:window_ids(ctx.session_id), { came_from, result.window_id })
+      and t.same_list(fake:shown(), { ctx.session_id .. "/" .. result.window_id }) and #floats() == 0,
+    t.show(fake:shown()))
+end
+
+do
   local M = fresh{ label = function(_, worktree) return worktree.branch .. "@" .. worktree.main end }
   fake:answer("main")
   local result = M.open(key_ctx())
